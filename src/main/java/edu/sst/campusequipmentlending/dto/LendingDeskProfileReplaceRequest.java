@@ -1,8 +1,9 @@
-package edu.sst.campusequipmentlending.dto;
+﻿package edu.sst.campusequipmentlending.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -10,17 +11,21 @@ import java.util.List;
 public class LendingDeskProfileReplaceRequest {
 
     @NotBlank
+    @Size(min = 2, max = 100)
     private String deskName;
 
     @NotBlank
     @Email
+    @Size(max = 254)
     private String contactEmail;
 
     @NotBlank
+    @Size(min = 5, max = 1000)
     private String equipmentSummary;
 
-    @NotEmpty
-    private List<@NotBlank @Size(max = 100) String> supportedCategories;
+    @NotNull
+    @Size(max = 10)
+    private List<@NotBlank @Size(min = 1, max = 40) String> supportedCategories;
 
     public LendingDeskProfileReplaceRequest() {
     }

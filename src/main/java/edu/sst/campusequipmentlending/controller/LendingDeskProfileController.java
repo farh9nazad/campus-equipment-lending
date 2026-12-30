@@ -1,12 +1,19 @@
-package edu.sst.campusequipmentlending.controller;
+﻿package edu.sst.campusequipmentlending.controller;
 
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileCreateRequest;
+import edu.sst.campusequipmentlending.dto.LendingDeskProfilePageResponse;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfilePatchRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileReplaceRequest;
 import edu.sst.campusequipmentlending.dto.LendingDeskProfileResponse;
 import edu.sst.campusequipmentlending.service.LendingDeskProfileService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,9 +25,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
 @RestController
+@Validated
 @RequestMapping("/api/profiles")
 public class LendingDeskProfileController {
 
@@ -37,29 +43,32 @@ public class LendingDeskProfileController {
     }
 
     @GetMapping
-    public List<LendingDeskProfileResponse> findAll() {
-        return service.findAll();
+    public LendingDeskProfilePageResponse findAll(@RequestParam(defaultValue = "0") @Min(0) int page,
+                                                  @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return service.findAll(page, size);
     }
 
     @GetMapping("/{id}")
-    public LendingDeskProfileResponse findById(@PathVariable Long id) {
+    public LendingDeskProfileResponse findById(@PathVariable @Positive Long id) {
         return service.findById(id);
     }
 
     @PutMapping("/{id}")
-    public LendingDeskProfileResponse replace(@PathVariable Long id,
+    public LendingDeskProfileResponse replace(@PathVariable @Positive Long id,
                                               @Valid @RequestBody LendingDeskProfileReplaceRequest request) {
         return service.replace(id, request);
     }
 
     @PatchMapping("/{id}")
-    public LendingDeskProfileResponse patch(@PathVariable Long id,
-                                            @RequestBody LendingDeskProfilePatchRequest request) {
+    public LendingDeskProfileResponse patch(@PathVariable @Positive Long id,
+                                            @Valid @RequestBody LendingDeskProfilePatchRequest request) {
         return service.patch(id, request);
     }
 
     @GetMapping("/search")
-    public List<LendingDeskProfileResponse> searchByTag(@RequestParam String tag) {
-        return service.searchByTag(tag);
+    public LendingDeskProfilePageResponse searchByTag(@RequestParam @NotBlank @Size(min = 1, max = 40) String tag,
+                                                      @RequestParam(defaultValue = "0") @Min(0) int page,
+                                                      @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return service.searchByTag(tag, page, size);
     }
 }

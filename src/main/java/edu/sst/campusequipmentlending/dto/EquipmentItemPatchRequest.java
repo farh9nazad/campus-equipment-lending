@@ -1,18 +1,26 @@
-package edu.sst.campusequipmentlending.dto;
+﻿package edu.sst.campusequipmentlending.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
 public class EquipmentItemPatchRequest {
 
+    @Size(min = 2, max = 100)
     private String assetName;
     private boolean assetNameProvided;
 
+    @Size(min = 5, max = 1000)
     private String description;
     private boolean descriptionProvided;
 
-    private List<String> equipmentCategories;
+    @Size(max = 10)
+    private List<@NotBlank @Size(min = 1, max = 40) String> equipmentCategories;
     private boolean equipmentCategoriesProvided;
 
+    @Positive
     private Long ownerId;
     private boolean ownerIdProvided;
 

@@ -1,19 +1,29 @@
-package edu.sst.campusequipmentlending.dto;
+﻿package edu.sst.campusequipmentlending.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
 public class LendingDeskProfilePatchRequest {
 
+    @Size(min = 2, max = 100)
     private String deskName;
     private boolean deskNameProvided;
 
+    @Email
+    @Size(max = 254)
     private String contactEmail;
     private boolean contactEmailProvided;
 
+    @Size(min = 5, max = 1000)
     private String equipmentSummary;
     private boolean equipmentSummaryProvided;
 
-    private List<String> supportedCategories;
+    @Size(max = 10)
+    private List<@NotBlank @Size(min = 1, max = 40) String> supportedCategories;
     private boolean supportedCategoriesProvided;
 
     public LendingDeskProfilePatchRequest() {

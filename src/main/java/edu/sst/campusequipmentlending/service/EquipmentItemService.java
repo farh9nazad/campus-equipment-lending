@@ -1,17 +1,23 @@
-package edu.sst.campusequipmentlending.service;
+﻿package edu.sst.campusequipmentlending.service;
 
 import edu.sst.campusequipmentlending.dto.EquipmentItemCreateRequest;
+import edu.sst.campusequipmentlending.dto.EquipmentItemPageResponse;
 import edu.sst.campusequipmentlending.dto.EquipmentItemPatchRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemReplaceRequest;
 import edu.sst.campusequipmentlending.dto.EquipmentItemResponse;
 import edu.sst.campusequipmentlending.entity.EquipmentItem;
 import edu.sst.campusequipmentlending.entity.LendingDeskProfile;
+import edu.sst.campusequipmentlending.exception.EquipmentItemNotFoundException;
+import edu.sst.campusequipmentlending.exception.InvalidRequestException;
+import edu.sst.campusequipmentlending.exception.LendingDeskProfileNotFoundException;
 import edu.sst.campusequipmentlending.repository.EquipmentItemRepository;
 import edu.sst.campusequipmentlending.repository.LendingDeskProfileRepository;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +44,10 @@ public class EquipmentItemService {
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findAll() {
-        return repository.findAll().stream().map(this::toResponse).toList();
+    public EquipmentItemPageResponse findAll(int page, int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        Page<EquipmentItem> result = repository.findAll(pageable);
+        return toPageResponse(result, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -59,17 +67,29 @@ public class EquipmentItemService {
         EquipmentItem item = getItem(id);
 
         if (request.isAssetNameProvided()) {
+            if (request.getAssetName() == null) {
+                throw new InvalidRequestException("assetName must not be null");
+            }
             requireText(request.getAssetName(), "assetName");
             item.setAssetName(request.getAssetName().trim());
         }
         if (request.isDescriptionProvided()) {
+            if (request.getDescription() == null) {
+                throw new InvalidRequestException("description must not be null");
+            }
             requireText(request.getDescription(), "description");
             item.setDescription(request.getDescription().trim());
         }
         if (request.isEquipmentCategoriesProvided()) {
+            if (request.getEquipmentCategories() == null) {
+                throw new InvalidRequestException("equipmentCategories must not be null");
+            }
             item.setEquipmentCategories(normalizeCategories(request.getEquipmentCategories()));
         }
         if (request.isOwnerIdProvided()) {
+            if (request.getOwnerId() == null) {
+                throw new InvalidRequestException("ownerId must not be null");
+            }
             item.setOwner(getOwner(request.getOwnerId()));
         }
 
@@ -77,28 +97,35 @@ public class EquipmentItemService {
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> searchByTag(String tag) {
+    public EquipmentItemPageResponse searchByTag(String tag, int page, int size) {
         requireSearchTag(tag);
-        return repository.findDistinctByTag(tag.trim()).stream().map(this::toResponse).toList();
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        Page<EquipmentItem> result = repository.findDistinctByTag(tag.trim(), pageable);
+        return toPageResponse(result, page, size);
     }
 
     @Transactional(readOnly = true)
-    public List<EquipmentItemResponse> findByOwnerId(Long ownerId) {
+    public EquipmentItemPageResponse findByOwnerId(Long ownerId, int page, int size) {
         getOwner(ownerId);
-        return repository.findByOwner_Id(ownerId).stream().map(this::toResponse).toList();
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        Page<EquipmentItem> result = repository.findByOwner_Id(ownerId, pageable);
+        return toPageResponse(result, page, size);
     }
 
     private EquipmentItem getItem(Long id) {
         return repository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Listing not found"));
+                .orElseThrow(() -> new EquipmentItemNotFoundException("Equipment item not found: " + id));
     }
 
     private LendingDeskProfile getOwner(Long ownerId) {
         if (ownerId == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ownerId is required");
+            throw new InvalidRequestException("ownerId is required");
+        }
+        if (ownerId <= 0) {
+            throw new InvalidRequestException("ownerId must be positive");
         }
         return profileRepository.findById(ownerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Owner not found"));
+                .orElseThrow(() -> new LendingDeskProfileNotFoundException("Lending desk profile not found: " + ownerId));
     }
 
     private void applyFullState(EquipmentItem item, String assetName, String description,
@@ -113,23 +140,63 @@ public class EquipmentItemService {
 
     private void requireText(String value, String fieldName) {
         if (value == null || value.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must not be blank");
+            throw new InvalidRequestException(fieldName + " must not be blank");
         }
     }
 
     private void requireSearchTag(String tag) {
-        if (tag == null || tag.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "tag must not be blank");
+        if (tag == null || tag.trim().isEmpty()) {
+            throw new InvalidRequestException("tag must not be blank");
+        }
+        if (tag.trim().length() > 40) {
+            throw new InvalidRequestException("tag must be at most 40 characters");
         }
     }
 
     private List<String> normalizeCategories(List<String> categories) {
-        if (categories == null || categories.isEmpty()
-                || categories.stream().anyMatch(value -> value == null || value.isBlank())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "equipmentCategories must contain at least one non-blank value");
+        if (categories == null) {
+            throw new InvalidRequestException("equipmentCategories must not be null");
         }
-        return new ArrayList<>(categories.stream().map(String::trim).toList());
+        if (categories.size() > 10) {
+            throw new InvalidRequestException("equipmentCategories must have at most 10 items");
+        }
+        List<String> normalized = new ArrayList<>();
+        for (String value : categories) {
+            if (value == null || value.isBlank()) {
+                throw new InvalidRequestException("equipmentCategories must contain non-blank values");
+            }
+            String trimmed = value.trim();
+            if (trimmed.length() > 40) {
+                throw new InvalidRequestException("equipmentCategories items must be at most 40 characters");
+            }
+            normalized.add(trimmed);
+        }
+        return normalized;
+    }
+
+    private EquipmentItemPageResponse toPageResponse(Page<EquipmentItem> result, int requestedPage, int requestedSize) {
+        List<EquipmentItemResponse> content = result.getContent().stream().map(this::toResponse).toList();
+        int totalPages = result.getTotalPages();
+        boolean isFirst = requestedPage == 0;
+        boolean isLast = totalPages == 0 || requestedPage >= totalPages - 1;
+        if (requestedPage >= totalPages && totalPages > 0) {
+            content = List.of();
+            isFirst = false;
+            isLast = true;
+        }
+        if (totalPages == 0) {
+            isFirst = true;
+            isLast = true;
+        }
+        return new EquipmentItemPageResponse(
+                content,
+                requestedPage,
+                requestedSize,
+                result.getTotalElements(),
+                totalPages,
+                isFirst,
+                isLast
+        );
     }
 
     private EquipmentItemResponse toResponse(EquipmentItem item) {

@@ -1,4 +1,4 @@
-package edu.sst.campusequipmentlending;
+﻿package edu.sst.campusequipmentlending;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -44,7 +45,13 @@ class CampusEquipmentLendingApplicationTests {
 
         mockMvc.perform(get("/api/profiles"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].deskName").value("Media Lab Lending Desk"));
+                .andExpect(jsonPath("$.content[0].deskName").value("Media Lab Lending Desk"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.first").value(true))
+                .andExpect(jsonPath("$.last").value(true));
 
         mockMvc.perform(get("/api/profiles/{id}", profileId))
                 .andExpect(status().isOk())
@@ -52,35 +59,45 @@ class CampusEquipmentLendingApplicationTests {
 
         mockMvc.perform(get("/api/profiles/search").param("tag", "MEDIA"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(profileId));
+                .andExpect(jsonPath("$.content[0].id").value(profileId))
+                .andExpect(jsonPath("$.totalElements").value(1));
 
         mockMvc.perform(get("/api/profiles/search").param("tag", "missing"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0))
+                .andExpect(jsonPath("$.first").value(true))
+                .andExpect(jsonPath("$.last").value(true));
 
         mockMvc.perform(post("/api/profiles")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"deskName":"Other","contactEmail":"MEDIA-DESK@EXAMPLE.TEST","equipmentSummary":"x","supportedCategories":["x"]}
+                                {"deskName":"Other","contactEmail":"MEDIA-DESK@EXAMPLE.TEST","equipmentSummary":"Some summary","supportedCategories":["x"]}
                                 """))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
 
         mockMvc.perform(post("/api/profiles")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"deskName":"","contactEmail":"bad","equipmentSummary":"x","supportedCategories":[]}
                                 """))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors").isMap());
 
         mockMvc.perform(get("/api/profiles/{id}", 999999L))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").exists());
 
         long itemId = createListing("Camera CAM-014", "Mirrorless camera kit with battery and bag",
                 List.of("camera"), profileId);
 
         mockMvc.perform(get("/api/listings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].assetName").value("Camera CAM-014"));
+                .andExpect(jsonPath("$.content[0].assetName").value("Camera CAM-014"))
+                .andExpect(jsonPath("$.page").value(0));
 
         mockMvc.perform(get("/api/listings/{id}", itemId))
                 .andExpect(status().isOk())
@@ -88,15 +105,16 @@ class CampusEquipmentLendingApplicationTests {
 
         mockMvc.perform(get("/api/listings/search").param("tag", "CAMERA"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(itemId));
+                .andExpect(jsonPath("$.content[0].id").value(itemId));
 
         mockMvc.perform(get("/api/listings/search").param("tag", "nothing"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
 
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", profileId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(itemId));
+                .andExpect(jsonPath("$.content[0].id").value(itemId));
 
         mockMvc.perform(get("/api/listings/by-owner/{ownerId}", 999999L))
                 .andExpect(status().isNotFound());
@@ -104,7 +122,7 @@ class CampusEquipmentLendingApplicationTests {
         mockMvc.perform(post("/api/listings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"assetName":"Bad","description":"x","equipmentCategories":["x"],"ownerId":999999}
+                                {"assetName":"Bad item","description":"Some desc","equipmentCategories":["x"],"ownerId":999999}
                                 """))
                 .andExpect(status().isNotFound());
 
@@ -144,7 +162,7 @@ class CampusEquipmentLendingApplicationTests {
                 .andExpect(jsonPath("$.id").value(itemId))
                 .andExpect(jsonPath("$.assetName").value("New item"));
 
-        long otherProfileId = createProfile("Other Desk", "other@example.test", "Other", List.of("other"));
+        long otherProfileId = createProfile("Other Desk", "other@example.test", "Other summary", List.of("other"));
 
         mockMvc.perform(patch("/api/profiles/{id}", profileId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -175,18 +193,81 @@ class CampusEquipmentLendingApplicationTests {
                 .andExpect(jsonPath("$.ownerId").value(otherProfileId))
                 .andExpect(jsonPath("$.assetName").value("New item"));
 
+        // explicit null in PATCH should be rejected
         mockMvc.perform(patch("/api/listings/{id}", itemId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"ownerId":null}
                                 """))
                 .andExpect(status().isBadRequest());
+
+        // empty patch body is a no-op
+        mockMvc.perform(patch("/api/profiles/{id}", profileId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deskName").value("Patched Desk"));
+
+        // allow [] to clear tags
+        mockMvc.perform(patch("/api/profiles/{id}", profileId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"supportedCategories":[]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.supportedCategories").isEmpty());
+    }
+
+    @Test
+    @Order(3)
+    void paginationValidationAndMalformedRequests() throws Exception {
+        // invalid page/size
+        mockMvc.perform(get("/api/profiles").param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors").isMap());
+        mockMvc.perform(get("/api/listings").param("size", "0"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/listings").param("size", "101"))
+                .andExpect(status().isBadRequest());
+
+        // invalid id
+        mockMvc.perform(get("/api/profiles/{id}", 0))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/listings/{id}", -5))
+                .andExpect(status().isBadRequest());
+
+        // missing tag
+        mockMvc.perform(get("/api/profiles/search"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/listings/search").param("tag", " "))
+                .andExpect(status().isBadRequest());
+
+        // malformed json
+        mockMvc.perform(post("/api/profiles")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{bad"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").exists());
+
+        // wrong parameter type
+        mockMvc.perform(get("/api/profiles/{id}", "abc"))
+                .andExpect(status().isBadRequest());
+
+        // out of range page
+        mockMvc.perform(get("/api/profiles").param("page", "999").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(999))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").exists())
+                .andExpect(jsonPath("$.first").value(false))
+                .andExpect(jsonPath("$.last").value(true));
     }
 
     private long createProfile(String deskName, String email, String summary, List<String> categories) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/profiles")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        .content(objectMapper.writeValueAsString(Map.of(
                                 "deskName", deskName,
                                 "contactEmail", email,
                                 "equipmentSummary", summary,
@@ -201,7 +282,7 @@ class CampusEquipmentLendingApplicationTests {
     private long createListing(String assetName, String description, List<String> categories, long ownerId) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/listings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(java.util.Map.of(
+                        .content(objectMapper.writeValueAsString(Map.of(
                                 "assetName", assetName,
                                 "description", description,
                                 "equipmentCategories", categories,
